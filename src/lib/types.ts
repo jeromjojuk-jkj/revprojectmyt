@@ -239,7 +239,7 @@ export interface Vendor {
   status: VendorStatus;
   statusNote: string;
   /** Plan fee payment. */
-  fee: { paid: boolean; paidAt: string | null; reference: string; demo: boolean; gatewayOrderIds: string[]; sessionId: string | null; sessionAt: string | null };
+  fee: { paid: boolean; paidAt: string | null; reference: string; demo: boolean; gatewayOrderIds: string[]; sessionId: string | null; sessionAt: string | null; waived?: boolean };
   /** Checked by Krip (KYC / documents); shows a "Verified seller" badge on Premium and Advance. */
   verified: boolean;
   /** Vendor id at Cashfree Easy Split, once created there. */
@@ -322,6 +322,8 @@ export interface Settings {
   vendorCommissionPerUnit?: number;
   /** When sellers moved to wallets (all sale money credited to the seller; Easy Split paused). */
   vendorWalletSince?: string;
+  /** Seller registration is free (plan fees waived) while this is on. */
+  vendorRegistrationFree?: boolean;
 }
 
 /** Commission as a % of each product's selling price: lowPct when the price is ≤ upTo (₹), highPct above. */

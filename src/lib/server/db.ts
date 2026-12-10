@@ -75,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   festivalOffers: structuredClone(DEFAULT_FESTIVAL_OFFERS),
   vendorCommission: { ...DEFAULT_COMMISSION },
   vendorWalletSince: new Date(0).toISOString(),
+  vendorRegistrationFree: true,
 };
 
 function seed(): DB {
@@ -125,6 +126,9 @@ function migrate(db: DB) {
   delete db.settings.vendorCommissionPerUnit;
   // Sellers moved to wallets: the whole sale (price + their delivery charge) goes to the seller, no commission.
   // Runs once; the commission can be set again later in admin.
+  // Free seller registration (plan fees waived) is on unless Krip switches fees back on in admin.
+  db.settings.vendorRegistrationFree ??= true;
+  if (db.settings.vendorRegistrationFree) waivePendingFees(db);
   if (!db.settings.vendorWalletSince) {
     db.settings.vendorWalletSince = new Date().toISOString();
     db.settings.vendorCommission = { ...DEFAULT_COMMISSION };
@@ -310,5 +314,15 @@ export async function getSecret(name: "session" | "payment"): Promise<string> {
     await fs.mkdir(DATA_DIR, { recursive: true });
     await fs.writeFile(file, s, { mode: 0o600 });
     return s;
+  }
+}
+
+/** While registration is free, sellers still waiting to pay move straight on to Krip's review. */
+export function waivePendingFees(db: DB) {
+  for (const v of db.vendors) {
+    if (v.status !== "pending_payment" || v.fee.paid) continue;
+    v.fee = { ...v.fee, paid: true, paidAt: new Date().toISOString(), reference: "Free registration", demo: false, waived: true, sessionId: null, sessionAt: null };
+    v.planFee = 0;
+    v.status = "pending_review";
   }
 }

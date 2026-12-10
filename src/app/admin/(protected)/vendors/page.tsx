@@ -8,7 +8,7 @@ import { Badge, Card, Empty, Notice, PageHeader, Table, btn, field, label, td, t
 import type { VendorStatus } from "@/lib/types";
 import { VForm } from "./VForm";
 import { STATUS } from "./status";
-import { commissionAction } from "@/app/admin/vendorActions";
+import { commissionAction, registrationFeeAction } from "@/app/admin/vendorActions";
 
 export const metadata = { title: "Sellers" };
 export const dynamic = "force-dynamic";
@@ -22,11 +22,12 @@ export default async function Sellers({ searchParams }: { searchParams: Promise<
   const list = status ? all.filter((v) => v.status === status) : all;
   const pendingListings = db.products.filter((p) => p.vendorId && p.private.review?.status === "pending").length;
   const rule = commissionOf(db.settings);
+  const freeReg = db.settings.vendorRegistrationFree ?? true;
   const openW = db.vendorWithdrawals.filter((w) => w.status === "requested");
   const fees = all.filter((v) => v.fee.paid && !v.fee.demo).reduce((s, v) => s + v.planFee, 0);
   return (
     <div className="space-y-4">
-      <PageHeader title="Sellers" description="Marketplace sellers: one-time plan fee, ₹ commission per unit sold, and they ship their own orders." actions={ctx.can("vendors.approve") ? <Link href="/admin/vendors/review" className={btn.primary}>Listing review ({pendingListings})</Link> : null} />
+      <PageHeader title="Sellers" description="Marketplace sellers: they register, Krip approves them and reviews every listing, and they ship their own orders." actions={ctx.can("vendors.approve") ? <Link href="/admin/vendors/review" className={btn.primary}>Listing review ({pendingListings})</Link> : null} />
       <Notice tone="blue">Customers pay Krip. Each seller’s full sale (price + their delivery charge{noCommission(rule) ? "" : " − commission"}) goes into their wallet when the order is delivered. Sellers request withdrawals; you send the money and mark it paid.</Notice>
       {openW.length > 0 && <Notice tone="yellow"><b>{openW.length} withdrawal request{openW.length > 1 ? "s" : ""}</b> waiting ({formatMoney(openW.reduce((a, w) => a + w.amount, 0))}). <Link href="/admin/vendors/withdrawals" className="font-semibold underline">Pay sellers →</Link></Notice>}
       <div className="flex flex-wrap gap-2 text-sm">
@@ -43,7 +44,7 @@ export default async function Sellers({ searchParams }: { searchParams: Promise<
               return (
                 <tr key={v.id}>
                   <td className={td}><Link href={`/admin/vendors/${v.id}`} className="font-semibold text-leaf underline">{v.businessName}</Link><div className="text-xs text-ink-soft">{v.id} · {v.city}, {v.state}</div></td>
-                  <td className={td}>{planOf(v.plan).name}<div className="text-xs text-ink-soft">{formatPrice(v.planFee)} {v.fee.paid ? (v.fee.demo ? "(test)" : "paid") : "unpaid"}</div></td>
+                  <td className={td}>{planOf(v.plan).name}<div className="text-xs text-ink-soft">{v.fee.waived ? "Free registration" : `${formatPrice(v.planFee)} ${v.fee.paid ? (v.fee.demo ? "(test)" : "paid") : "unpaid"}`}</div></td>
                   <td className={td}><Badge tone={STATUS[v.status][1]}>{STATUS[v.status][0]}</Badge>{v.verified && <div className="mt-1"><Badge tone="blue">Verified</Badge></div>}</td>
                   <td className={td}>{n} live</td>
                   <td className={td}>{formatPrice(led.totals.gross)}<div className="text-xs text-ink-soft">{led.totals.units} units · {formatMoney(led.totals.commission)} commission</div></td>
@@ -56,9 +57,14 @@ export default async function Sellers({ searchParams }: { searchParams: Promise<
         </Table>
       )}
       <div className="grid gap-4 md:grid-cols-2">
-        <Card title="Plan fees received">
-          <p className="text-2xl font-bold">{formatPrice(fees)}</p>
-          <p className="text-xs text-ink-soft">Real payments only (test payments excluded).</p>
+        <Card title="Seller registration">
+          <p className="font-semibold">{freeReg ? "Free — no plan fee to join" : "Paid — sellers pay their plan’s one-time fee"}</p>
+          {ctx.can("vendors.manage") && (
+            <VForm action={registrationFeeAction} hidden={{ free: freeReg ? "off" : "on" }} className="mt-3">
+              <button className={freeReg ? btn.secondary : btn.primary}>{freeReg ? "Start charging plan fees" : "Make registration free"}</button>
+            </VForm>
+          )}
+          <p className="mt-2 text-xs text-ink-soft">Plan fees received so far: {formatPrice(fees)} (real payments only). Plans still differ by product limit and perks.</p>
         </Card>
         <Card title="Commission on sellers’ sales">
           <p className="font-semibold">{noCommission(rule) ? "No commission — sellers get 100% of each sale" : describeCommission(rule)}</p>

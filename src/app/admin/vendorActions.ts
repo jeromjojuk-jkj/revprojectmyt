@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requirePerm } from "@/lib/server/auth";
-import { withDb, readDb } from "@/lib/server/db";
+import { withDb, readDb, waivePendingFees } from "@/lib/server/db";
 import { audit } from "@/lib/server/audit";
 import { unseal } from "@/lib/server/vault";
 import { resetVendorPassword } from "@/lib/server/vendors";
@@ -212,4 +212,20 @@ export async function vendorPasswordResetAction(_: VendorAdminState, fd: FormDat
   const temp = await resetVendorPassword(str(fd, "id", 20), actor);
   if (!temp) return { error: "Seller not found." };
   return { ok: "Temporary password (shown once) — send it to the seller privately and ask them to change it after signing in:", secret: temp };
+}
+
+/** Free seller registration on/off. Turning it on also moves sellers still waiting to pay on to review. */
+export async function registrationFeeAction(_: VendorAdminState, fd: FormData): Promise<VendorAdminState> {
+  const { actor } = await requirePerm("vendors.manage");
+  const free = str(fd, "free", 3) === "on";
+  await withDb((db) => {
+    const before = db.settings.vendorRegistrationFree ?? true;
+    db.settings.vendorRegistrationFree = free;
+    if (free) waivePendingFees(db);
+    audit(db, actor, "settings.vendor_registration_fee", "settings", "vendorRegistrationFree", { before, after: free });
+  });
+  refresh();
+  revalidatePath("/sell");
+  revalidatePath("/sell/register");
+  return { ok: free ? "Seller registration is now free." : "Plan fees are back on for new sellers. Sellers who joined free keep their accounts." };
 }

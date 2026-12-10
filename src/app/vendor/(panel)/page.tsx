@@ -44,8 +44,8 @@ export default async function VendorDashboard() {
       )}
       {v.status === "pending_review" && (
         <section className={`${card} bg-sun-soft`}>
-          <h2 className="font-semibold">Step 3 of 3 — Krip is reviewing your account</h2>
-          <p className="text-sm">Fee received{v.fee.demo ? " (test payment)" : ""}: {formatPrice(v.planFee)}, ref {v.fee.reference}. We’ll check your business, tax and bank details. You can add products once you’re approved.</p>
+          <h2 className="font-semibold">{v.fee.waived ? "Krip is reviewing your account" : "Step 3 of 3 — Krip is reviewing your account"}</h2>
+          <p className="text-sm">{v.fee.waived ? "You registered free — no fee to pay." : <>Fee received{v.fee.demo ? " (test payment)" : ""}: {formatPrice(v.planFee)}, ref {v.fee.reference}.</>} We’ll check your business, tax and bank details. You can add products once you’re approved.</p>
         </section>
       )}
       {v.status === "rejected" && <section className={`${card} bg-danger-soft text-danger`}><h2 className="font-semibold">Your seller account wasn’t approved</h2><p className="text-sm">{v.statusNote || "Please contact Krip support."}</p></section>}

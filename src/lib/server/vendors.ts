@@ -41,6 +41,7 @@ async function startSession(vendorId: string) {
 }
 
 export async function registerVendor(r: VendorRegistration): Promise<string> {
+  const free = (await readDb()).settings.vendorRegistrationFree ?? true;
   const plan = planOf(r.plan);
   const accountEnc = await seal(r.account);
   const id = `VND-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
@@ -52,12 +53,15 @@ export async function registerVendor(r: VendorRegistration): Promise<string> {
       id, businessName: r.businessName, ownerName: r.ownerName, email: r.email, phone: r.phone, passwordHash: hashPassword(r.password),
       address: r.address, city: r.city, state: r.state, pincode: r.pincode, gstin: r.gstin, pan: r.pan,
       bank: { holder: r.bankHolder, ifsc: r.ifsc, accountLast4: r.account.slice(-4), accountEnc, upi: r.upi },
-      plan: r.plan, planFee: plan.fee, status: "pending_payment", statusNote: "",
-      fee: { paid: false, paidAt: null, reference: "", demo: false, gatewayOrderIds: [], sessionId: null, sessionAt: null },
+      // Free registration: no fee to pay, straight to Krip's review.
+      plan: r.plan, planFee: free ? 0 : plan.fee, status: free ? "pending_review" : "pending_payment", statusNote: "",
+      fee: free
+        ? { paid: true, paidAt: now, reference: "Free registration", demo: false, gatewayOrderIds: [], sessionId: null, sessionAt: null, waived: true }
+        : { paid: false, paidAt: null, reference: "", demo: false, gatewayOrderIds: [], sessionId: null, sessionAt: null },
       verified: false, cashfreeVendorId: null, createdAt: now, approvedAt: null, failedLogins: 0, lockedUntil: null, passwordChangedAt: now,
     };
     db.vendors.push(v);
-    audit(db, { id: v.id, name: `Seller: ${v.businessName}` }, "vendor.register", "vendor", v.id, { after: { plan: v.plan, fee: v.planFee } });
+    audit(db, { id: v.id, name: `Seller: ${v.businessName}` }, "vendor.register", "vendor", v.id, { after: { plan: v.plan, fee: v.planFee, free } });
   });
   await startSession(id);
   return id;
@@ -192,6 +196,7 @@ const FEE_SESSION_MINUTES = 20;
 export async function feeCheckoutSession(origin: string): Promise<{ sessionId: string; mode: "sandbox" | "production" }> {
   const v = await requireVendor();
   if (v.fee.paid) throw new VendorError("Your plan fee is already paid.", 409);
+  if ((await readDb()).settings.vendorRegistrationFree ?? true) throw new VendorError("Registration is free right now — there is nothing to pay.", 409);
   const pay = paymentConfig();
   if (pay.provider !== "cashfree" || !pay.onlineEnabled) throw new VendorError("Online payment isn’t available right now.", 503);
   const env = cashfreeEnv();
