@@ -47,8 +47,8 @@ export default async function Seller({ params }: { params: Promise<{ id: string 
         </Card>
         <Card title="Plan fee & bank">
           <dl className="text-sm">
-            {row("Plan fee", `${formatPrice(v.planFee)} ${v.fee.paid ? `paid ${day(v.fee.paidAt)}` : "not paid"}`)}
-            {v.fee.paid && row("Reference", <span className="font-mono text-xs">{v.fee.reference}{v.fee.demo ? " (test)" : ""}</span>)}
+            {row("Plan fee", v.fee.waived ? "Free registration (no fee)" : `${formatPrice(v.planFee)} ${v.fee.paid ? `paid ${day(v.fee.paidAt)}` : "not paid"}`)}
+            {v.fee.paid && !v.fee.waived && row("Reference", <span className="font-mono text-xs">{v.fee.reference}{v.fee.demo ? " (test)" : ""}</span>)}
             {row("Account holder", v.bank.holder)}{row("IFSC", <span className="font-mono">{v.bank.ifsc}</span>)}
             {row("Account", `•••• ${v.bank.accountLast4}`)}{row("UPI", v.bank.upi || "—")}
           </dl>

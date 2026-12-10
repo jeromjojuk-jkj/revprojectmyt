@@ -20,6 +20,7 @@ test("seller marketplace: register → approve → list → sell → ship → ea
   // 1. Register (Premium plan) and pay the one-time fee.
   await seller.goto("/sell");
   await expect(seller.getByRole("heading", { name: "Sell your products on Krip" })).toBeVisible();
+  await expect(seller.getByText("Free", { exact: true })).toHaveCount(3); // every plan is free to join
   await seller.getByRole("link", { name: "Choose Premium" }).click();
   const f = (label: string, v: string) => seller.getByLabel(label, { exact: true }).fill(v);
   await f("Business / shop name", "Asha Home Store");
@@ -38,11 +39,11 @@ test("seller marketplace: register → approve → list → sell → ship → ea
   await f("Re-enter account number", "123456789012");
   await f("IFSC", "SBIN0001234");
   await seller.getByRole("checkbox").check();
-  await seller.getByRole("button", { name: "Continue to payment" }).click();
+  // Registration is free: no payment step, straight to Krip's review.
+  await seller.getByRole("button", { name: "Create seller account" }).click();
   await expect(seller).toHaveURL(/\/vendor$/);
-  await expect(seller.getByText(/pay your one-time Premium plan fee/)).toBeVisible();
-  await seller.getByRole("button", { name: /Simulate payment/ }).click();
   await expect(seller.getByText(/Krip is reviewing your account/)).toBeVisible();
+  await expect(seller.getByText(/You registered free/)).toBeVisible();
 
   // 2. Krip approves the seller.
   const admin = await adminPage(browser);
@@ -220,4 +221,19 @@ test("seller marketplace: register → approve → list → sell → ship → ea
   await shopper.goto(href!);
   await expect(shopper.getByText("This page wandered off")).toBeVisible();
   expect(await (await shopper.request.get("/api/products")).text()).not.toContain("Steel Vegetable Chopper 3 Blades");
+});
+
+test("admin can switch seller registration fees back on, and off again", async ({ browser }) => {
+  const admin = await adminPage(browser);
+  await admin.goto("/admin/vendors");
+  await admin.getByRole("button", { name: "Start charging plan fees" }).click();
+  await expect(admin.getByRole("button", { name: "Make registration free" })).toBeVisible();
+  const shop = await (await browser.newContext()).newPage();
+  await shop.goto("/sell/register?plan=normal");
+  await expect(shop.getByRole("button", { name: "Continue to payment" })).toBeVisible();
+  await expect(shop.getByText("₹1,000")).toBeVisible();
+  await admin.getByRole("button", { name: "Make registration free" }).click();
+  await expect(admin.getByRole("button", { name: "Start charging plan fees" })).toBeVisible();
+  await shop.reload();
+  await expect(shop.getByRole("button", { name: "Create seller account" })).toBeVisible();
 });

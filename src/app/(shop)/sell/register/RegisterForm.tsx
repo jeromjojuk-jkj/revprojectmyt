@@ -6,7 +6,7 @@ import { formatPrice } from "@/lib/format";
 
 const input = "h-11 w-full rounded-xl border-2 border-line bg-white px-3 text-[15px] outline-none focus:border-leaf";
 
-export function RegisterForm({ plans, states, initialPlan, commission }: { plans: { id: string; name: string; fee: number }[]; states: readonly string[]; initialPlan: string; commission: string }) {
+export function RegisterForm({ plans, states, initialPlan, commission, free = false }: { plans: { id: string; name: string; fee: number }[]; states: readonly string[]; initialPlan: string; commission: string; free?: boolean }) {
   const [state, action, pending] = useActionState(registerVendorAction, null);
   const v = state?.values ?? {};
   const err = state?.errors ?? {};
@@ -21,12 +21,12 @@ export function RegisterForm({ plans, states, initialPlan, commission }: { plans
   return (
     <form action={action} className="mt-4 space-y-4" noValidate>
       <fieldset className={box}>
-        <legend className="px-1 font-semibold">Plan (one-time fee)</legend>
+        <legend className="px-1 font-semibold">{free ? "Plan (free to register)" : "Plan (one-time fee)"}</legend>
         <div className="grid gap-2 sm:grid-cols-3">
           {plans.map((p) => (
             <label key={p.id} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-xl px-3 ring-2 ring-line has-[:checked]:bg-sun-soft has-[:checked]:ring-sun">
               <input type="radio" name="plan" value={p.id} defaultChecked={(v.plan ?? initialPlan) === p.id} className="accent-leaf" />
-              <span><span className="block font-semibold">{p.name}</span><span className="text-sm text-ink-soft">{formatPrice(p.fee)}</span></span>
+              <span><span className="block font-semibold">{p.name}</span><span className="text-sm text-ink-soft">{free ? "Free" : formatPrice(p.fee)}</span></span>
             </label>
           ))}
         </div>
@@ -86,7 +86,7 @@ export function RegisterForm({ plans, states, initialPlan, commission }: { plans
       {(state?.error || (state?.errors && Object.keys(state.errors).length > 0)) && (
         <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger">{state?.error ?? "Please fix the highlighted fields."}</p>
       )}
-      <button disabled={pending} className="h-12 w-full rounded-xl bg-leaf font-semibold text-white disabled:opacity-60">{pending ? "Creating your account…" : "Continue to payment"}</button>
+      <button disabled={pending} className="h-12 w-full rounded-xl bg-leaf font-semibold text-white disabled:opacity-60">{pending ? "Creating your account…" : free ? "Create seller account" : "Continue to payment"}</button>
     </form>
   );
 }
