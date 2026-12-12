@@ -324,6 +324,8 @@ export interface Settings {
   vendorWalletSince?: string;
   /** Seller registration is free (plan fees waived) while this is on. */
   vendorRegistrationFree?: boolean;
+  /** When the one-time clean-up of products without real photos ran. */
+  noPhotoCleanupAt?: string;
 }
 
 /** Commission as a % of each product's selling price: lowPct when the price is ≤ upTo (₹), highPct above. */

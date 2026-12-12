@@ -10,6 +10,7 @@ import { DEFAULT_DELIVERY } from "@/lib/pincode";
 import { DEFAULT_FESTIVAL_OFFERS } from "@/lib/festivalOffers";
 import { DEFAULT_COMMISSION } from "@/lib/vendorPlans";
 import { SEED_OFFERS } from "@/data/offers";
+import { audit, SYSTEM_ACTOR } from "./audit";
 
 // Prototype datastore: a single JSON file with an in-process write lock.
 // It is enough to demonstrate server-side validation, idempotency and stock
@@ -124,11 +125,11 @@ function migrate(db: DB) {
   // Commission moved from a flat ₹10 per unit to a % of the price; orders already placed keep their own terms.
   db.settings.vendorCommission ??= { ...DEFAULT_COMMISSION };
   delete db.settings.vendorCommissionPerUnit;
-  // Sellers moved to wallets: the whole sale (price + their delivery charge) goes to the seller, no commission.
-  // Runs once; the commission can be set again later in admin.
   // Free seller registration (plan fees waived) is on unless Krip switches fees back on in admin.
   db.settings.vendorRegistrationFree ??= true;
   if (db.settings.vendorRegistrationFree) waivePendingFees(db);
+  // Sellers moved to wallets: the whole sale (price + their delivery charge) goes to the seller, no commission.
+  // Runs once; the commission can be set again later in admin.
   if (!db.settings.vendorWalletSince) {
     db.settings.vendorWalletSince = new Date().toISOString();
     db.settings.vendorCommission = { ...DEFAULT_COMMISSION };
@@ -144,6 +145,24 @@ function migrate(db: DB) {
     }
     db.catalogVersion = CATALOG_VERSION;
   }
+  // One-time clean-up: Krip's own products that never got real photos (only a placeholder drawing, or no
+  // image at all) are deleted. Each is listed in the audit log; past orders keep their own copy of the item.
+  if (!db.settings.noPhotoCleanupAt) {
+    const gone = db.products.filter(hasNoRealPhoto);
+    if (gone.length) {
+      const ids = new Set(gone.map((p) => p.id));
+      db.products = db.products.filter((p) => !ids.has(p.id));
+      db.deletedProductIds = [...new Set([...db.deletedProductIds, ...ids])];
+      for (const o of db.offers) o.productIds = o.productIds.filter((id) => !ids.has(id));
+      for (const p of gone) audit(db, SYSTEM_ACTOR, "product.delete.no_photo", "product", p.id, { before: { title: p.title, status: p.status } });
+    }
+    db.settings.noPhotoCleanupAt = new Date().toISOString();
+  }
+}
+
+/** A Krip product with no real photo: no images, or only generated placeholder art (/art/…). Sellers' listings always have photos. */
+export function hasNoRealPhoto(p: ProductRecord): boolean {
+  return !p.vendorId && (p.images.length === 0 || p.images.every((u) => u.startsWith("/art/")));
 }
 
 // Two storage backends:
