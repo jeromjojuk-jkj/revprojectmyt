@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readDb } from "@/lib/server/db";
+import { pingDatastore } from "@/lib/server/db";
 import { paymentConfig } from "@/lib/server/payments";
 
 export const dynamic = "force-dynamic";
@@ -15,11 +15,11 @@ async function check() {
   const started = Date.now();
   let datastore: "ok" | "down" = "down";
   try {
-    const db = await Promise.race([
-      readDb(),
+    await Promise.race([
+      pingDatastore(),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error("datastore timeout")), TIMEOUT_MS)),
     ]);
-    if (Array.isArray(db.products) && db.settings) datastore = "ok";
+    datastore = "ok";
   } catch (e) {
     console.error("Health check: datastore failed", e);
   }
