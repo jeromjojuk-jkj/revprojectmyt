@@ -127,7 +127,9 @@ function migrate(db: DB) {
   delete db.settings.vendorCommissionPerUnit;
   // Free seller registration (plan fees waived) is on unless Krip switches fees back on in admin.
   db.settings.vendorRegistrationFree ??= true;
-  if (db.settings.vendorRegistrationFree) waivePendingFees(db);
+  if (db.settings.vendorRegistrationFree) {
+    try { waivePendingFees(db); } catch (e) { console.error("Migration: waiving seller fees failed", e); }
+  }
   // Sellers moved to wallets: the whole sale (price + their delivery charge) goes to the seller, no commission.
   // Runs once; the commission can be set again later in admin.
   if (!db.settings.vendorWalletSince) {
@@ -148,21 +150,26 @@ function migrate(db: DB) {
   // One-time clean-up: Krip's own products that never got real photos (only a placeholder drawing, or no
   // image at all) are deleted. Each is listed in the audit log; past orders keep their own copy of the item.
   if (!db.settings.noPhotoCleanupAt) {
+    try { cleanUpNoPhotoProducts(db); } catch (e) { console.error("Migration: no-photo clean-up failed", e); }
+  }
+}
+
+function cleanUpNoPhotoProducts(db: DB) {
     const gone = db.products.filter(hasNoRealPhoto);
     if (gone.length) {
       const ids = new Set(gone.map((p) => p.id));
       db.products = db.products.filter((p) => !ids.has(p.id));
       db.deletedProductIds = [...new Set([...db.deletedProductIds, ...ids])];
-      for (const o of db.offers) o.productIds = o.productIds.filter((id) => !ids.has(id));
+      for (const o of db.offers ?? []) if (Array.isArray(o.productIds)) o.productIds = o.productIds.filter((id) => !ids.has(id));
       for (const p of gone) audit(db, SYSTEM_ACTOR, "product.delete.no_photo", "product", p.id, { before: { title: p.title, status: p.status } });
     }
     db.settings.noPhotoCleanupAt = new Date().toISOString();
-  }
 }
 
 /** A Krip product with no real photo: no images, or only generated placeholder art (/art/…). Sellers' listings always have photos. */
 export function hasNoRealPhoto(p: ProductRecord): boolean {
-  return !p.vendorId && (p.images.length === 0 || p.images.every((u) => u.startsWith("/art/")));
+  const imgs = Array.isArray(p.images) ? p.images : [];
+  return !p.vendorId && (imgs.length === 0 || imgs.every((u) => typeof u === "string" && u.startsWith("/art/")));
 }
 
 // Two storage backends:
@@ -182,7 +189,9 @@ const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_R
 const DB_KEY = "krip:db";
 const REV_KEY = "krip:rev";
 /** How long one instance may reuse its copy for reads before asking Redis again. */
-const READ_CACHE_MS = 1000;
+// Pages read a cached copy for a few seconds, then only check the tiny revision number and download the
+// whole store again only when it changed. Writes always start from fresh data (see withDb).
+const READ_CACHE_MS = 10_000;
 
 export function storageBackend(): "redis" | "file" {
   return REDIS_URL && REDIS_TOKEN ? "redis" : "file";
@@ -212,7 +221,18 @@ class WriteConflict extends Error {}
 async function load(fresh = false): Promise<DB> {
   if (storageBackend() === "redis") {
     if (!fresh && g.__kripDb && Date.now() - (g.__kripReadAt ?? 0) < READ_CACHE_MS) return g.__kripDb;
-    const [raw, rev] = await redis<[string | null, string | null]>(["MGET", DB_KEY, REV_KEY]);
+    let raw: string | null, rev: string | null;
+    try {
+      if (!fresh && g.__kripDb) {
+        const latest = await redis<string | null>(["GET", REV_KEY]);
+        if ((latest ?? "0") === g.__kripRev) { g.__kripReadAt = Date.now(); return g.__kripDb; }
+      }
+      [raw, rev] = await redis<[string | null, string | null]>(["MGET", DB_KEY, REV_KEY]);
+    } catch (e) {
+      // Datastore briefly unreachable (or over its plan's limits): pages keep working from the last good copy.
+      if (!fresh && g.__kripDb) { console.error("Datastore unreachable; serving the last copy", e); return g.__kripDb; }
+      throw e;
+    }
     let db: DB;
     if (raw) {
       db = JSON.parse(raw) as DB;
@@ -344,4 +364,10 @@ export function waivePendingFees(db: DB) {
     v.planFee = 0;
     v.status = "pending_review";
   }
+}
+
+/** Cheap "is the datastore there?" for health checks: one tiny read, never the whole store. */
+export async function pingDatastore(): Promise<void> {
+  if (storageBackend() === "redis") { await redis<string | null>(["GET", REV_KEY]); return; }
+  await readDb();
 }
