@@ -14,6 +14,8 @@ const TIMEOUT_MS = 8000;
 async function check() {
   const started = Date.now();
   let datastore: "ok" | "down" = "down";
+  // Which kind of failure, in fixed words only (never the raw error, which could name hosts):
+  let reason: "plan-limit" | "auth" | "unreachable" | "timeout" | "error" | undefined;
   try {
     await Promise.race([
       pingDatastore(),
@@ -22,12 +24,18 @@ async function check() {
     datastore = "ok";
   } catch (e) {
     console.error("Health check: datastore failed", e);
+    const m = String((e as Error)?.message ?? e);
+    reason = /limit|quota|exceeded|max .*requests|bandwidth/i.test(m) ? "plan-limit"
+      : /unauthori[sz]ed|WRONGPASS|NOAUTH|invalid.*token|\b40[13]\b/i.test(m) ? "auth"
+      : /timeout/i.test(m) ? "timeout"
+      : /fetch failed|ENOTFOUND|ECONN|EAI_AGAIN|network/i.test(m) ? "unreachable"
+      : "error";
   }
   const ok = datastore === "ok";
   return NextResponse.json(
     {
       status: ok ? "ok" : "down",
-      checks: { datastore, payments: paymentConfig().onlineEnabled ? "ok" : "off" },
+      checks: { datastore, ...(reason ? { reason } : {}), payments: paymentConfig().onlineEnabled ? "ok" : "off" },
       ms: Date.now() - started,
       time: new Date().toISOString(),
     },
